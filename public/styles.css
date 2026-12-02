@@ -12,6 +12,7 @@
   --fokus: #1f6f5b;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* atribut hidden harus selalu menang atas display grid/flex di bawah */
 html, body { margin: 0; padding: 0; }
 body {
   font-family: "Archivo", system-ui, sans-serif;
