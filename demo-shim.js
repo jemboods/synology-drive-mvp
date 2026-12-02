@@ -5,8 +5,11 @@
  * Di versi Node, semua panggilan /api/* dijawab server.js (mode demo).
  * Di GitHub Pages tidak ada server, jadi file ini meniru persis semantik
  * API demo server.js di dalam browser:
- *  - Pengguna demo: editor/editor123 (rw semua), viewer/viewer123
- *    (ro semua), keuangan/keuangan123 (ro, kecuali rw di /Keuangan 2026).
+ *  - Pengguna demo: admin/admin123 (pengelola), editor/editor123
+ *    (rw semua), viewer/viewer123 (ro semua), keuangan/keuangan123
+ *    (ro, kecuali rw di /Keuangan 2026). Pengguna disimpan di store
+ *    yang bisa diubah admin (tambah/impor/ubah izin/hapus) dan ikut
+ *    tersimpan di localStorage; API /api/admin/* meniru server.js.
  *  - Tulis dari konteks read-only -> 403 {error:"read-only"}.
  *  - Link kirim (file-request): buat hanya bila boleh tulis (selain itu
  *    403), token acak, kedaluwarsa (0 jam = langsung kedaluwarsa -> 410),
@@ -24,12 +27,72 @@
   var STORAGE_KEY = 'arsipKantorDemoV1';
   var nativeFetch = window.fetch.bind(window);
 
-  /* ---------------- Pengguna demo (sama seperti server.js) ---------------- */
-  var demoUsers = {
-    editor:   { password: 'editor123',   display: 'Editor (contoh)',   defaultPerm: 'rw', overrides: {} },
-    viewer:   { password: 'viewer123',   display: 'Viewer (contoh)',   defaultPerm: 'ro', overrides: {} },
-    keuangan: { password: 'keuangan123', display: 'Keuangan (contoh)', defaultPerm: 'ro', overrides: { '/Keuangan 2026': 'rw' } },
-  };
+  /* ---------------- Penyimpanan pengguna (sama seperti server.js) ---------------- */
+  function seedUsers() {
+    return {
+      admin:    { username: 'admin',    password: 'admin123',    display: 'Admin',            role: 'admin', defaultPerm: 'rw', overrides: {},                        origin: 'contoh' },
+      editor:   { username: 'editor',   password: 'editor123',   display: 'Editor (contoh)',   role: 'user',  defaultPerm: 'rw', overrides: {},                        origin: 'contoh' },
+      viewer:   { username: 'viewer',   password: 'viewer123',   display: 'Viewer (contoh)',   role: 'user',  defaultPerm: 'ro', overrides: {},                        origin: 'contoh' },
+      keuangan: { username: 'keuangan', password: 'keuangan123', display: 'Keuangan (contoh)', role: 'user',  defaultPerm: 'ro', overrides: { '/Keuangan 2026': 'rw' }, origin: 'contoh' },
+    };
+  }
+  var USERNAME_RE = /^[a-zA-Z0-9._-]{3,32}$/;
+  function isPerm(v) { return v === 'rw' || v === 'ro'; }
+  function validateNewUser(rec) {
+    if (!rec.username || !USERNAME_RE.test(rec.username)) return 'Nama pengguna harus 3–32 karakter: huruf, angka, titik, garis bawah, atau tanda hubung.';
+    if (!rec.password || String(rec.password).length < 6) return 'Kata sandi harus minimal 6 karakter.';
+    if (!isPerm(rec.defaultPerm)) return 'Izin bawaan harus "rw" atau "ro".';
+    var keys = Object.keys(rec.overrides || {});
+    for (var i = 0; i < keys.length; i++) {
+      if (!isPerm(rec.overrides[keys[i]])) return 'Izin folder "' + keys[i] + '" harus "rw" atau "ro".';
+      var node = findNode(keys[i]);
+      if (!node || node.type !== 'folder') return 'Folder "' + keys[i] + '" tidak ditemukan.';
+    }
+    return null;
+  }
+  function validateOverrides(overrides) {
+    if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return 'Daftar izin folder tidak valid.';
+    var keys = Object.keys(overrides);
+    for (var i = 0; i < keys.length; i++) {
+      if (!isPerm(overrides[keys[i]])) return 'Izin folder "' + keys[i] + '" harus "rw" atau "ro".';
+      var node = findNode(keys[i]);
+      if (!node || node.type !== 'folder') return 'Folder "' + keys[i] + '" tidak ditemukan.';
+    }
+    return null;
+  }
+  function publicAdminUser(u) {
+    // Daftar untuk admin: TANPA kata sandi, jangan pernah ditambah.
+    var ov = {};
+    Object.keys(u.overrides || {}).forEach(function (k) { ov[k] = u.overrides[k]; });
+    return { username: u.username, display: u.display, role: u.role, defaultPerm: u.defaultPerm, overrides: ov, origin: u.origin };
+  }
+  /* Parser CSV kecil (RFC 4180-ish) — sama seperti server.js. */
+  function parseCsv(text) {
+    var rows = [];
+    var row = [], field = '', inQuotes = false;
+    var src = String(text || '').replace(/^\uFEFF/, '');
+    for (var i = 0; i < src.length; i++) {
+      var c = src[i];
+      if (inQuotes) {
+        if (c === '"') {
+          if (src[i + 1] === '"') { field += '"'; i++; }
+          else inQuotes = false;
+        } else field += c;
+      } else if (c === '"') inQuotes = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n') { row.push(field); field = ''; rows.push(row); row = []; }
+      else if (c !== '\r') field += c;
+    }
+    row.push(field); rows.push(row);
+    return rows.filter(function (r) { return !(r.length === 1 && r[0].trim() === ''); });
+  }
+  function resolveFolderPath(raw) {
+    var clean = String(raw || '').trim();
+    if (!clean) return null;
+    var candidate = clean.charAt(0) === '/' ? '/' + splitPath(clean).join('/') : '/' + clean;
+    var node = findNode(candidate);
+    return node && node.type === 'folder' ? candidate : null;
+  }
 
   /* ---------------- Pohon file contoh (sama seperti server.js) ---------------- */
   function seedTree() {
@@ -69,10 +132,15 @@
       var raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
-        if (parsed && parsed.tree && Array.isArray(parsed.requests)) return parsed;
+        if (parsed && parsed.tree && Array.isArray(parsed.requests)) {
+          // Migrasi: state lama belum punya store pengguna — tanam
+          // pengguna contoh, pertahankan pohon file/sesi/link yang ada.
+          if (!parsed.users || typeof parsed.users !== 'object') parsed.users = seedUsers();
+          return parsed;
+        }
       }
     } catch (e) { /* data rusak -> tanam ulang */ }
-    return { tree: seedTree(), sessionUser: null, requests: [] };
+    return { tree: seedTree(), sessionUser: null, requests: [], users: seedUsers() };
   }
   function saveState() {
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* penyimpanan penuh/diblokir */ }
@@ -105,7 +173,7 @@
     return { parent: parent, name: name };
   }
   function permFor(username, p) {
-    var user = demoUsers[username];
+    var user = state.users[username];
     if (!user) return 'ro';
     var target = '/' + splitPath(p).join('/');
     var best = null;
@@ -117,8 +185,8 @@
     return best ? user.overrides[best] : user.defaultPerm;
   }
   function publicUser(username) {
-    var u = demoUsers[username];
-    return { username: username, display: u.display, defaultPerm: u.defaultPerm };
+    var u = state.users[username];
+    return { username: username, display: u.display, defaultPerm: u.defaultPerm, role: u.role };
   }
   function sanitizeFilename(raw) {
     var base = String(raw || '').split(/[\\/]/).pop().trim().replace(/^\.+/, '');
@@ -179,7 +247,7 @@
     return jsonRes(403, { error: 'read-only', message: 'Akun ini hanya bisa melihat dan mengunduh file di folder ini.' });
   };
   function requireSession() {
-    return state.sessionUser && demoUsers[state.sessionUser] ? state.sessionUser : null;
+    return state.sessionUser && state.users[state.sessionUser] ? state.sessionUser : null;
   }
   function notLoggedIn() {
     return jsonRes(401, { error: 'belum-login', message: 'Masuk dulu untuk melihat file.' });
@@ -219,7 +287,7 @@
     if (route === '/api/login' && method === 'POST') {
       var cred = await readJsonBody(opts);
       if (!cred.username || !cred.password) return jsonRes(400, { error: 'kurang-data', message: 'Isi nama pengguna dan kata sandi.' });
-      var u = demoUsers[cred.username];
+      var u = state.users[cred.username];
       if (!u || u.password !== cred.password) {
         return jsonRes(401, { error: 'login-gagal', message: 'Nama pengguna atau kata sandi tidak cocok. Periksa lagi ejaannya, lalu coba lagi.' });
       }
@@ -293,6 +361,127 @@
 
     var username = requireSession();
     if (!username) return notLoggedIn();
+
+    /* ---- Kelola pengguna (khusus admin) — meniru server.js ---- */
+    if (route.indexOf('/api/admin/') === 0) {
+      var caller = state.users[username];
+      if (!caller || caller.role !== 'admin') {
+        return jsonRes(403, { error: 'bukan-admin', message: 'Hanya pengelola (admin) yang bisa mengelola pengguna.' });
+      }
+
+      if (route === '/api/admin/users' && method === 'GET') {
+        return jsonRes(200, { users: Object.keys(state.users).map(function (k) { return publicAdminUser(state.users[k]); }) });
+      }
+
+      if (route === '/api/admin/users' && method === 'POST') {
+        var nBody = await readJsonBody(opts);
+        var nRec = {
+          username: String(nBody.username || '').trim(),
+          password: String(nBody.password || ''),
+          display: String(nBody.display || '').trim() || String(nBody.username || '').trim(),
+          defaultPerm: nBody.defaultPerm,
+          overrides: nBody.overrides || {},
+        };
+        var nInvalid = validateNewUser(nRec);
+        if (nInvalid) return jsonRes(400, { error: 'data-salah', message: nInvalid });
+        if (state.users[nRec.username]) return jsonRes(409, { error: 'sudah-ada', message: 'Nama pengguna itu sudah dipakai. Pakai nama lain.' });
+        nRec.role = 'user'; nRec.origin = 'manual';
+        state.users[nRec.username] = nRec;
+        saveState();
+        return jsonRes(200, { ok: true, user: publicAdminUser(nRec) });
+      }
+
+      if (route === '/api/admin/import' && method === 'POST') {
+        var iBody = await readJsonBody(opts);
+        var rows = parseCsv(iBody.csv || '');
+        if (!rows.length) return jsonRes(400, { error: 'csv-kosong', message: 'Isi CSV kosong. Tempel isi CSV atau pilih file CSV dulu.' });
+        var header = rows[0].map(function (h) { return h.trim().toLowerCase(); });
+        var HEAD_EN = ['username', 'password', 'display', 'default_perm', 'override_folder', 'override_perm'];
+        var HEAD_ID = ['nama_pengguna', 'kata_sandi', 'nama', 'izin_bawaan', 'folder_khusus', 'izin_folder_khusus'];
+        var isHeader = function (want) {
+          return want.length === header.length && want.every(function (h, i) { return h === header[i]; });
+        };
+        if (!isHeader(HEAD_EN) && !isHeader(HEAD_ID)) {
+          return jsonRes(400, { error: 'header-salah', message: 'Baris pertama CSV harus berisi judul kolom: username,password,display,default_perm,override_folder,override_perm (atau versi bahasa Indonesianya).' });
+        }
+        var added = [], skipped = [], errors = [];
+        var seenInFile = {};
+        for (var ri = 1; ri < rows.length; ri++) {
+          var line = ri + 1; // nomor baris 1-based, judul kolom = baris 1
+          var cells = rows[ri];
+          var iRec = {
+            username: String(cells[0] || '').trim(),
+            password: String(cells[1] || ''),
+            display: String(cells[2] || '').trim() || String(cells[0] || '').trim(),
+            defaultPerm: String(cells[3] || '').trim().toLowerCase(),
+            overrides: {},
+          };
+          var folderRaw = String(cells[4] || '').trim();
+          var folderPerm = String(cells[5] || '').trim().toLowerCase();
+          if (folderRaw) {
+            var resolved = resolveFolderPath(folderRaw);
+            if (!resolved) { errors.push({ line: line, reason: 'Folder "' + folderRaw + '" tidak ditemukan.' }); continue; }
+            if (!isPerm(folderPerm)) { errors.push({ line: line, reason: 'Izin folder khusus harus "rw" atau "ro".' }); continue; }
+            iRec.overrides[resolved] = folderPerm;
+          }
+          if (state.users[iRec.username] || seenInFile[iRec.username]) {
+            skipped.push({ line: line, username: iRec.username, reason: 'Nama pengguna sudah ada.' });
+            continue;
+          }
+          var iInvalid = validateNewUser(iRec);
+          if (iInvalid) { errors.push({ line: line, reason: iInvalid }); continue; }
+          seenInFile[iRec.username] = true;
+          iRec.role = 'user'; iRec.origin = 'impor';
+          state.users[iRec.username] = iRec;
+          added.push(iRec.username);
+        }
+        saveState();
+        return jsonRes(200, { added: added, skipped: skipped, errors: errors, total: rows.length - 1 });
+      }
+
+      if (route.indexOf('/api/admin/users/') === 0 && (method === 'PATCH' || method === 'DELETE')) {
+        var targetName = decodeURIComponent(route.slice('/api/admin/users/'.length));
+        var target = state.users[targetName];
+        if (!target) return jsonRes(404, { error: 'tidak-ada', message: 'Pengguna itu tidak ditemukan.' });
+
+        if (method === 'DELETE') {
+          if (targetName === username) return jsonRes(400, { error: 'admin-sendiri', message: 'Kamu tidak bisa menghapus akunmu sendiri.' });
+          if (target.origin === 'contoh') return jsonRes(400, { error: 'pengguna-contoh', message: 'Pengguna contoh bawaan tidak bisa dihapus.' });
+          delete state.users[targetName];
+          if (state.sessionUser === targetName) state.sessionUser = null;
+          saveState();
+          return jsonRes(200, { ok: true, username: targetName });
+        }
+
+        var pBody = await readJsonBody(opts);
+        var isSelf = targetName === username;
+        if (isSelf && (pBody.role !== undefined || pBody.defaultPerm === 'ro')) {
+          return jsonRes(400, { error: 'admin-sendiri', message: 'Admin tidak bisa menurunkan izin atau peran akunnya sendiri.' });
+        }
+        if (pBody.defaultPerm !== undefined && !isPerm(pBody.defaultPerm)) {
+          return jsonRes(400, { error: 'data-salah', message: 'Izin bawaan harus "rw" atau "ro".' });
+        }
+        if (pBody.password !== undefined && String(pBody.password).length < 6) {
+          return jsonRes(400, { error: 'data-salah', message: 'Kata sandi harus minimal 6 karakter.' });
+        }
+        if (pBody.overrides !== undefined) {
+          var pInvalid = validateOverrides(pBody.overrides);
+          if (pInvalid) return jsonRes(400, { error: 'data-salah', message: pInvalid });
+        }
+        if (pBody.display !== undefined) target.display = String(pBody.display).trim() || target.display;
+        if (pBody.defaultPerm !== undefined) target.defaultPerm = pBody.defaultPerm;
+        if (pBody.overrides !== undefined) {
+          var newOv = {};
+          Object.keys(pBody.overrides).forEach(function (k) { newOv[k] = pBody.overrides[k]; });
+          target.overrides = newOv;
+        }
+        if (pBody.password !== undefined) target.password = String(pBody.password);
+        saveState();
+        return jsonRes(200, { ok: true, user: publicAdminUser(target) });
+      }
+
+      return jsonRes(404, { error: 'tidak-ada', message: 'Permintaan ini tidak dikenal.' });
+    }
 
     /* Kelola link kirim (wajib login) */
     if (route === '/api/file-requests' && method === 'POST') {

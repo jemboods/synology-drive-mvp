@@ -83,6 +83,8 @@ function showApp() {
   $('userPerm').textContent = state.user.defaultPerm === 'ro'
     ? 'Akun hanya lihat & download'
     : 'Akun bisa mengubah file';
+  // Kelola pengguna hanya untuk admin; API tetap menolak non-admin.
+  $('manageUsersBtn').hidden = !(state.user && state.user.role === 'admin');
 }
 
 /* ---------- Memuat folder ---------- */
@@ -459,6 +461,228 @@ async function renderMyLinks() {
     });
   } catch (ex) { box.textContent = ex.message; }
 }
+
+/* ---------- Kelola pengguna (khusus admin) ---------- */
+function permLabel(perm) { return perm === 'rw' ? 'Bisa mengubah' : 'Hanya lihat & download'; }
+function originLabel(origin) {
+  return ({ contoh: 'Pengguna contoh', impor: 'Hasil impor', manual: 'Ditambah manual' })[origin] || origin;
+}
+let rootFolderNames = [];
+async function loadRootFolders() {
+  try {
+    const data = await api('/api/list?path=/');
+    rootFolderNames = data.entries.filter((e) => e.type === 'folder').map((e) => e.name);
+  } catch { rootFolderNames = []; }
+}
+
+$('manageUsersBtn').addEventListener('click', async () => {
+  $('usersModal').hidden = false;
+  $('importResult').hidden = true;
+  $('importError').hidden = true;
+  $('addUserError').hidden = true;
+  await loadRootFolders();
+  await renderUsers();
+});
+$('usersClose').addEventListener('click', () => { $('usersModal').hidden = true; });
+
+async function renderUsers() {
+  const box = $('usersList');
+  box.textContent = 'Memuat pengguna…';
+  try {
+    const data = await api('/api/admin/users');
+    box.innerHTML = '';
+    data.users.forEach((u) => box.appendChild(userCard(u)));
+  } catch (ex) { box.textContent = ex.message; }
+}
+
+function userCard(u) {
+  const card = document.createElement('div');
+  card.className = 'user-item';
+  const isSelf = state.user && u.username === state.user.username;
+
+  const title = document.createElement('p');
+  title.className = 'link-item-title';
+  title.textContent = u.display + ' (' + u.username + ')';
+  const meta = document.createElement('p');
+  meta.className = 'meta';
+  meta.textContent = (u.role === 'admin' ? 'Peran: pengelola' : 'Peran: pengguna')
+    + ' · Asal: ' + originLabel(u.origin);
+  card.append(title, meta);
+
+  // Izin bawaan: select, langsung tersimpan lewat PATCH.
+  const permRow = document.createElement('div');
+  permRow.className = 'user-perm-row';
+  const permLabelEl = document.createElement('label');
+  permLabelEl.textContent = 'Izin bawaan';
+  const permSel = document.createElement('select');
+  [['ro', 'Hanya lihat & download'], ['rw', 'Bisa mengubah']].forEach(([v, t]) => {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = t;
+    permSel.appendChild(o);
+  });
+  permSel.value = u.defaultPerm;
+  if (isSelf) permSel.disabled = true; // admin tidak bisa menurunkan izinnya sendiri
+  permSel.addEventListener('change', async () => {
+    try {
+      await api('/api/admin/users/' + encodeURIComponent(u.username), {
+        method: 'PATCH', body: JSON.stringify({ defaultPerm: permSel.value }),
+      });
+      toast('Izin pengguna diubah');
+      renderUsers();
+    } catch (ex) { toast(ex.message); permSel.value = u.defaultPerm; }
+  });
+  permRow.append(permLabelEl, permSel);
+  card.appendChild(permRow);
+
+  // Izin folder khusus yang sudah ada, masing-masing bisa dihapus.
+  const ovPaths = Object.keys(u.overrides || {});
+  if (ovPaths.length) {
+    const ovTitle = document.createElement('p');
+    ovTitle.className = 'meta';
+    ovTitle.textContent = 'Izin folder khusus:';
+    card.appendChild(ovTitle);
+    ovPaths.forEach((p) => {
+      const row = document.createElement('div');
+      row.className = 'user-perm-row';
+      const name = document.createElement('span');
+      name.textContent = p.replace(/^\//, '') + ': ' + permLabel(u.overrides[p]);
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'btn-small danger'; del.textContent = 'Hapus';
+      del.addEventListener('click', async () => {
+        const next = { ...u.overrides };
+        delete next[p];
+        try {
+          await api('/api/admin/users/' + encodeURIComponent(u.username), {
+            method: 'PATCH', body: JSON.stringify({ overrides: next }),
+          });
+          toast('Izin pengguna diubah');
+          renderUsers();
+        } catch (ex) { toast(ex.message); }
+      });
+      row.append(name, del);
+      card.appendChild(row);
+    });
+  }
+
+  // Tambah izin folder khusus.
+  const addRow = document.createElement('div');
+  addRow.className = 'user-perm-row';
+  const folderSel = document.createElement('select');
+  rootFolderNames.forEach((name) => {
+    const o = document.createElement('option');
+    o.value = '/' + name; o.textContent = name;
+    folderSel.appendChild(o);
+  });
+  const ovPermSel = document.createElement('select');
+  [['rw', 'Bisa mengubah'], ['ro', 'Hanya lihat & download']].forEach(([v, t]) => {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = t;
+    ovPermSel.appendChild(o);
+  });
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button'; addBtn.className = 'btn-small'; addBtn.textContent = 'Tambah izin folder';
+  addBtn.addEventListener('click', async () => {
+    if (!folderSel.value) { toast('Belum ada folder yang bisa dipilih.'); return; }
+    const next = { ...(u.overrides || {}), [folderSel.value]: ovPermSel.value };
+    try {
+      await api('/api/admin/users/' + encodeURIComponent(u.username), {
+        method: 'PATCH', body: JSON.stringify({ overrides: next }),
+      });
+      toast('Izin pengguna diubah');
+      renderUsers();
+    } catch (ex) { toast(ex.message); }
+  });
+  addRow.append(folderSel, ovPermSel, addBtn);
+  card.appendChild(addRow);
+
+  // Hapus pengguna: hanya hasil impor / tambah manual.
+  if (u.origin === 'impor' || u.origin === 'manual') {
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button'; delBtn.className = 'btn-small danger'; delBtn.textContent = 'Hapus pengguna';
+    delBtn.addEventListener('click', async () => {
+      if (!window.confirm('Hapus pengguna "' + u.username + '"? Akun ini tidak bisa masuk lagi setelah dihapus.')) return;
+      try {
+        await api('/api/admin/users/' + encodeURIComponent(u.username), { method: 'DELETE' });
+        toast('Pengguna dihapus');
+        renderUsers();
+      } catch (ex) { toast(ex.message); }
+    });
+    card.appendChild(delBtn);
+  }
+  return card;
+}
+
+$('addUserBtn').addEventListener('click', async () => {
+  const err = $('addUserError');
+  err.hidden = true;
+  try {
+    await api('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: $('newUsername').value.trim(),
+        password: $('newUserPassword').value,
+        display: $('newUserDisplay').value.trim(),
+        defaultPerm: $('newUserPerm').value,
+        overrides: {},
+      }),
+    });
+    $('newUsername').value = ''; $('newUserPassword').value = ''; $('newUserDisplay').value = '';
+    toast('Pengguna ditambah');
+    renderUsers();
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.hidden = false;
+  }
+});
+
+/* Impor CSV */
+$('importFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try { $('importText').value = await f.text(); }
+  catch { toast('File CSV tidak bisa dibaca. Tempel isinya secara manual.'); }
+});
+$('downloadTemplateBtn').addEventListener('click', () => {
+  const csv = 'nama_pengguna,kata_sandi,nama,izin_bawaan,folder_khusus,izin_folder_khusus\n'
+    + 'budi,budi12345,Budi Santoso,rw,,\n'
+    + 'sari,sari12345,Sari Wulandari,ro,,\n'
+    + 'rina,rina12345,Rina Amelia,ro,Keuangan 2026,rw\n';
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv; charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'contoh-import.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('Contoh CSV diunduh');
+});
+$('importBtn').addEventListener('click', async () => {
+  const err = $('importError');
+  err.hidden = true;
+  const result = $('importResult');
+  result.hidden = true;
+  try {
+    const data = await api('/api/admin/import', {
+      method: 'POST',
+      body: JSON.stringify({ csv: $('importText').value }),
+    });
+    result.innerHTML = '';
+    const lines = [];
+    lines.push('Impor selesai: ' + data.added.length + ' dari ' + data.total + ' baris ditambahkan.');
+    if (data.added.length) lines.push('Ditambahkan: ' + data.added.join(', '));
+    data.skipped.forEach((s) => lines.push('Baris ' + s.line + ' dilewati (' + s.username + '): ' + s.reason));
+    data.errors.forEach((e2) => lines.push('Baris ' + e2.line + ' gagal: ' + e2.reason));
+    lines.forEach((t) => {
+      const p = document.createElement('p');
+      p.textContent = t;
+      result.appendChild(p);
+    });
+    result.hidden = false;
+    toast('Impor pengguna selesai');
+    renderUsers();
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.hidden = false;
+  }
+});
 
 /* Pulihkan sesi bila cookie masih ada */
 (async () => {

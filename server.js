@@ -74,16 +74,92 @@ function splitExt(name) {
   return i > 0 ? { stem: name.slice(0, i), ext: name.slice(i) } : { stem: name, ext: '' };
 }
 
-/* ---------------- Pengguna & pohon file demo ----------------
- * Model izin demo: tiap pengguna punya izin bawaan (defaultPerm)
- * plus penimpaan per jalur (overrides), dicocokkan dari awalan
- * jalur terpanjang. "rw" = boleh tulis, "ro" = hanya lihat & unduh.
+/* ---------------- Penyimpanan pengguna & pohon file demo ----------------
+ * Model izin: tiap pengguna punya izin bawaan (defaultPerm) plus
+ * penimpaan per jalur (overrides), dicocokkan dari awalan jalur
+ * terpanjang. "rw" = boleh tulis, "ro" = hanya lihat & unduh.
+ *
+ * Pengguna disimpan di userStore yang bisa diubah admin lewat API
+ * /api/admin/* (tambah manual, impor CSV, ubah izin, hapus). Record:
+ * { username, password, display, role: "admin"|"user",
+ *   defaultPerm: "rw"|"ro", overrides: { path: "rw"|"ro" },
+ *   origin: "contoh"|"impor"|"manual" }.
+ *
+ * CATATAN MODE DSM: store ini hanya daftar izin (roster) untuk halaman
+ * ini. Impor/menambah pengguna di sini TIDAK membuat akun DSM — nama
+ * pengguna harus sama dengan nama akun DSM yang sudah ada, login tetap
+ * diteruskan ke DSM, dan izin DSM tetap penentu akhir.
  */
-const demoUsers = {
-  editor:   { password: 'editor123',   display: 'Editor (contoh)',   defaultPerm: 'rw', overrides: {} },
-  viewer:   { password: 'viewer123',   display: 'Viewer (contoh)',   defaultPerm: 'ro', overrides: {} },
-  keuangan: { password: 'keuangan123', display: 'Keuangan (contoh)', defaultPerm: 'ro', overrides: { '/Keuangan 2026': 'rw' } },
-};
+function seedUsers() {
+  return {
+    admin:    { username: 'admin',    password: 'admin123',    display: 'Admin',            role: 'admin', defaultPerm: 'rw', overrides: {},                        origin: 'contoh' },
+    editor:   { username: 'editor',   password: 'editor123',   display: 'Editor (contoh)',   role: 'user',  defaultPerm: 'rw', overrides: {},                        origin: 'contoh' },
+    viewer:   { username: 'viewer',   password: 'viewer123',   display: 'Viewer (contoh)',   role: 'user',  defaultPerm: 'ro', overrides: {},                        origin: 'contoh' },
+    keuangan: { username: 'keuangan', password: 'keuangan123', display: 'Keuangan (contoh)', role: 'user',  defaultPerm: 'ro', overrides: { '/Keuangan 2026': 'rw' }, origin: 'contoh' },
+  };
+}
+const userStore = seedUsers();
+
+const USERNAME_RE = /^[a-zA-Z0-9._-]{3,32}$/;
+function isPerm(v) { return v === 'rw' || v === 'ro'; }
+// Validasi satu record pengguna baru. Mengembalikan pesan alasan (string)
+// bila tidak valid, atau null bila valid. Dipakai buat pengguna manual
+// dan per baris impor CSV.
+function validateNewUser(rec) {
+  if (!rec.username || !USERNAME_RE.test(rec.username)) return 'Nama pengguna harus 3–32 karakter: huruf, angka, titik, garis bawah, atau tanda hubung.';
+  if (!rec.password || String(rec.password).length < 6) return 'Kata sandi harus minimal 6 karakter.';
+  if (!isPerm(rec.defaultPerm)) return 'Izin bawaan harus "rw" atau "ro".';
+  for (const [p, perm] of Object.entries(rec.overrides || {})) {
+    if (!isPerm(perm)) return `Izin folder "${p}" harus "rw" atau "ro".`;
+    const node = findNode(p);
+    if (!node || node.type !== 'folder') return `Folder "${p}" tidak ditemukan.`;
+  }
+  return null;
+}
+function validateOverrides(overrides) {
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return 'Daftar izin folder tidak valid.';
+  for (const [p, perm] of Object.entries(overrides)) {
+    if (!isPerm(perm)) return `Izin folder "${p}" harus "rw" atau "ro".`;
+    const node = findNode(p);
+    if (!node || node.type !== 'folder') return `Folder "${p}" tidak ditemukan.`;
+  }
+  return null;
+}
+function publicAdminUser(u) {
+  // Daftar untuk admin: TANPA kata sandi, jangan pernah ditambah.
+  return { username: u.username, display: u.display, role: u.role, defaultPerm: u.defaultPerm, overrides: { ...u.overrides }, origin: u.origin };
+}
+
+/* Parser CSV kecil (RFC 4180-ish): mendukung tanda kutip ganda, koma dan
+ * baris baru di dalam kutip, serta kutip lolos (""). */
+function parseCsv(text) {
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  const src = String(text || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (src[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += c;
+    } else if (c === '"') inQuotes = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field); field = ''; rows.push(row); row = []; }
+    else if (c !== '\r') field += c;
+  }
+  row.push(field); rows.push(row);
+  return rows.filter((r) => !(r.length === 1 && r[0].trim() === ''));
+}
+// Terima folder sebagai nama ("Keuangan 2026") atau jalur ("/Keuangan 2026").
+// Mengembalikan jalur ternormalisasi bila folder itu ada, selain itu null.
+function resolveFolderPath(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) return null;
+  const candidate = clean.startsWith('/') ? '/' + splitPath(clean).join('/') : '/' + clean;
+  const node = findNode(candidate);
+  return node && node.type === 'folder' ? candidate : null;
+}
 
 let stamp = Date.now();
 function folder(name, children = []) {
@@ -129,7 +205,7 @@ function findParent(p) {
   return { parent, name };
 }
 function permFor(username, p) {
-  const user = demoUsers[username];
+  const user = userStore[username];
   if (!user) return 'ro';
   const target = '/' + splitPath(p).join('/');
   let best = null;
@@ -141,8 +217,8 @@ function permFor(username, p) {
   return best ? user.overrides[best] : user.defaultPerm;
 }
 function publicUser(username) {
-  const u = demoUsers[username];
-  return { username, display: u.display, defaultPerm: u.defaultPerm };
+  const u = userStore[username];
+  return { username, display: u.display, defaultPerm: u.defaultPerm, role: u.role };
 }
 
 /* ---------------- Util HTTP ---------------- */
@@ -249,7 +325,7 @@ async function handleApi(req, res, url) {
     const { username, password } = await readJson(req);
     if (!username || !password) return sendJson(res, 400, { error: 'kurang-data', message: 'Isi nama pengguna dan kata sandi.' });
     if (DEMO) {
-      const u = demoUsers[username];
+      const u = userStore[username];
       if (!u || u.password !== password) return sendJson(res, 401, { error: 'login-gagal', message: 'Nama pengguna atau kata sandi tidak cocok. Periksa lagi ejaannya, lalu coba lagi.' });
       const id = newSession({ username });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': `sid_local=${id}; HttpOnly; Path=/; SameSite=Lax` });
@@ -261,8 +337,11 @@ async function handleApi(req, res, url) {
       const data = JSON.parse((await dsmRequest('/webapi/auth.cgi?api=SYNO.API.Auth&version=7&method=login', {}, { body })).body.toString('utf8'));
       if (!data.success || !data.data || !data.data.sid) return sendJson(res, 401, { error: 'login-gagal', message: 'DSM menolak masuk. Periksa nama pengguna, kata sandi, dan izin aplikasi File Station untuk akun ini.' });
       const id = newSession({ username, dsmSid: data.data.sid });
+      // Peran diambil dari daftar izin (userStore) bila nama ini terdaftar
+      // di sana; login-nya sendiri tetap diputuskan DSM.
+      const roster = userStore[username];
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': `sid_local=${id}; HttpOnly; Path=/; SameSite=Lax` });
-      return res.end(JSON.stringify({ ok: true, user: { username, display: username, defaultPerm: 'rw' }, mode: 'dsm' }));
+      return res.end(JSON.stringify({ ok: true, user: { username, display: roster ? roster.display : username, defaultPerm: roster ? roster.defaultPerm : 'rw', role: roster ? roster.role : 'user' }, mode: 'dsm' }));
     } catch {
       return sendJson(res, 502, { error: 'dsm-tidak-terjangkau', message: 'Server DSM tidak terjangkau. Periksa alamat DSM_URL dan jaringan kantor.' });
     }
@@ -415,7 +494,124 @@ async function handleApi(req, res, url) {
 
   if (route === '/api/me' && req.method === 'GET') {
     if (DEMO) return sendJson(res, 200, { user: publicUser(session.username), mode: 'demo' });
-    return sendJson(res, 200, { user: { username: session.username, display: session.username, defaultPerm: 'rw' }, mode: 'dsm' });
+    const roster = userStore[session.username];
+    return sendJson(res, 200, { user: { username: session.username, display: roster ? roster.display : session.username, defaultPerm: roster ? roster.defaultPerm : 'rw', role: roster ? roster.role : 'user' }, mode: 'dsm' });
+  }
+
+  /* ---- Kelola pengguna (khusus admin) ----
+   * Di mode demo store ini adalah sumber kebenaran login + izin.
+   * Di mode DSM store ini hanya daftar izin: impor TIDAK membuat akun
+   * DSM, nama harus sama dengan akun DSM, izin DSM penentu akhir. */
+  if (route.startsWith('/api/admin/')) {
+    const caller = userStore[session.username];
+    if (!caller || caller.role !== 'admin') {
+      return sendJson(res, 403, { error: 'bukan-admin', message: 'Hanya pengelola (admin) yang bisa mengelola pengguna.' });
+    }
+
+    if (route === '/api/admin/users' && req.method === 'GET') {
+      return sendJson(res, 200, { users: Object.values(userStore).map(publicAdminUser) });
+    }
+
+    if (route === '/api/admin/users' && req.method === 'POST') {
+      const body = await readJson(req);
+      const rec = {
+        username: String(body.username || '').trim(),
+        password: String(body.password || ''),
+        display: String(body.display || '').trim() || String(body.username || '').trim(),
+        defaultPerm: body.defaultPerm,
+        overrides: body.overrides || {},
+      };
+      const invalid = validateNewUser(rec);
+      if (invalid) return sendJson(res, 400, { error: 'data-salah', message: invalid });
+      if (userStore[rec.username]) return sendJson(res, 409, { error: 'sudah-ada', message: 'Nama pengguna itu sudah dipakai. Pakai nama lain.' });
+      userStore[rec.username] = { ...rec, role: 'user', origin: 'manual' };
+      return sendJson(res, 200, { ok: true, user: publicAdminUser(userStore[rec.username]) });
+    }
+
+    if (route === '/api/admin/import' && req.method === 'POST') {
+      const body = await readJson(req);
+      const rows = parseCsv(body.csv || '');
+      if (!rows.length) return sendJson(res, 400, { error: 'csv-kosong', message: 'Isi CSV kosong. Tempel isi CSV atau pilih file CSV dulu.' });
+      const header = rows[0].map((h) => h.trim().toLowerCase());
+      const HEADERS = {
+        en: ['username', 'password', 'display', 'default_perm', 'override_folder', 'override_perm'],
+        id: ['nama_pengguna', 'kata_sandi', 'nama', 'izin_bawaan', 'folder_khusus', 'izin_folder_khusus'],
+      };
+      const isHeader = (want) => want.length === header.length && want.every((h, i) => h === header[i]);
+      if (!isHeader(HEADERS.en) && !isHeader(HEADERS.id)) {
+        return sendJson(res, 400, { error: 'header-salah', message: 'Baris pertama CSV harus berisi judul kolom: username,password,display,default_perm,override_folder,override_perm (atau versi bahasa Indonesianya).' });
+      }
+      const added = [], skipped = [], errors = [];
+      const seenInFile = new Set();
+      for (let i = 1; i < rows.length; i++) {
+        const line = i + 1; // nomor baris 1-based, judul kolom = baris 1
+        const cells = rows[i];
+        const rec = {
+          username: String(cells[0] || '').trim(),
+          password: String(cells[1] || ''),
+          display: String(cells[2] || '').trim() || String(cells[0] || '').trim(),
+          defaultPerm: String(cells[3] || '').trim().toLowerCase(),
+          overrides: {},
+        };
+        const folderRaw = String(cells[4] || '').trim();
+        const folderPerm = String(cells[5] || '').trim().toLowerCase();
+        if (folderRaw) {
+          const resolved = resolveFolderPath(folderRaw);
+          if (!resolved) { errors.push({ line, reason: `Folder "${folderRaw}" tidak ditemukan.` }); continue; }
+          if (!isPerm(folderPerm)) { errors.push({ line, reason: `Izin folder khusus harus "rw" atau "ro".` }); continue; }
+          rec.overrides[resolved] = folderPerm;
+        }
+        if (userStore[rec.username] || seenInFile.has(rec.username)) {
+          skipped.push({ line, username: rec.username, reason: 'Nama pengguna sudah ada.' });
+          continue;
+        }
+        const invalid = validateNewUser(rec);
+        if (invalid) { errors.push({ line, reason: invalid }); continue; }
+        seenInFile.add(rec.username);
+        userStore[rec.username] = { ...rec, role: 'user', origin: 'impor' };
+        added.push(rec.username);
+      }
+      return sendJson(res, 200, { added, skipped, errors, total: rows.length - 1 });
+    }
+
+    if (route.startsWith('/api/admin/users/') && (req.method === 'PATCH' || req.method === 'DELETE')) {
+      const targetName = decodeURIComponent(route.slice('/api/admin/users/'.length));
+      const target = userStore[targetName];
+      if (!target) return sendJson(res, 404, { error: 'tidak-ada', message: 'Pengguna itu tidak ditemukan.' });
+
+      if (req.method === 'DELETE') {
+        if (targetName === session.username) return sendJson(res, 400, { error: 'admin-sendiri', message: 'Kamu tidak bisa menghapus akunmu sendiri.' });
+        if (target.origin === 'contoh') return sendJson(res, 400, { error: 'pengguna-contoh', message: 'Pengguna contoh bawaan tidak bisa dihapus.' });
+        delete userStore[targetName];
+        // Cabut sesi pengguna yang dihapus supaya tidak bisa lanjut masuk.
+        for (const [sid, s] of sessions) if (s.username === targetName) sessions.delete(sid);
+        return sendJson(res, 200, { ok: true, username: targetName });
+      }
+
+      // PATCH
+      const body = await readJson(req);
+      const isSelf = targetName === session.username;
+      if (isSelf && (body.role !== undefined || body.defaultPerm === 'ro')) {
+        return sendJson(res, 400, { error: 'admin-sendiri', message: 'Admin tidak bisa menurunkan izin atau peran akunnya sendiri.' });
+      }
+      if (body.defaultPerm !== undefined && !isPerm(body.defaultPerm)) {
+        return sendJson(res, 400, { error: 'data-salah', message: 'Izin bawaan harus "rw" atau "ro".' });
+      }
+      if (body.password !== undefined && String(body.password).length < 6) {
+        return sendJson(res, 400, { error: 'data-salah', message: 'Kata sandi harus minimal 6 karakter.' });
+      }
+      if (body.overrides !== undefined) {
+        const invalid = validateOverrides(body.overrides);
+        if (invalid) return sendJson(res, 400, { error: 'data-salah', message: invalid });
+      }
+      if (body.display !== undefined) target.display = String(body.display).trim() || target.display;
+      if (body.defaultPerm !== undefined) target.defaultPerm = body.defaultPerm;
+      if (body.overrides !== undefined) target.overrides = { ...body.overrides };
+      if (body.password !== undefined) target.password = String(body.password);
+      return sendJson(res, 200, { ok: true, user: publicAdminUser(target) });
+    }
+
+    return sendJson(res, 404, { error: 'tidak-ada', message: 'Permintaan ini tidak dikenal.' });
   }
 
   if (route === '/api/list' && req.method === 'GET') {

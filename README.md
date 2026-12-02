@@ -3,7 +3,8 @@
 **Demo langsung (GitHub Pages): https://jemboods.github.io/synology-drive-mvp/**
 Demo Pages ini statis: tampilan dan aturan izinnya sama persis, tapi data
 contohnya berjalan di browser (localStorage), tidak terhubung ke Synology.
-Akun demo: `editor`/`editor123` (baca/tulis), `viewer`/`viewer123` (hanya
+Akun demo: `admin`/`admin123` (pengelola: impor & atur izin pengguna),
+`editor`/`editor123` (baca/tulis), `viewer`/`viewer123` (hanya
 lihat & download), `keuangan`/`keuangan123` (tulis khusus folder Keuangan 2026).
 File di root repo ini adalah versi demo Pages; versi Node aslinya ada di
 `server.js` + folder `public/`.
@@ -35,11 +36,78 @@ dalam **mode demo** (data contoh di memori, Synology tidak dihubungi).
 
 | Nama pengguna | Kata sandi | Izin |
 |---|---|---|
+| `admin` | `admin123` | Pengelola: baca/tulis semua folder + impor & atur izin pengguna |
 | `editor` | `editor123` | Baca/tulis di semua folder |
 | `viewer` | `viewer123` | Hanya lihat & download di semua folder |
 | `keuangan` | `keuangan123` | Hanya lihat & download, kecuali folder **Keuangan 2026** yang bisa diubah |
 
 Folder contoh: Dokumen Kantor, Keuangan 2026, Arsip Bersama.
+
+## Impor pengguna & izin per pengguna
+
+Pengelola (akun `admin`) bisa menambah pengguna dan mengatur izin tiap
+orang dari menu **Kelola pengguna** di sidebar: tambah satu-satu,
+**impor massal dari CSV**, ubah izin bawaan, beri izin khusus per folder,
+dan hapus pengguna hasil impor/tambahan.
+
+### Format CSV
+
+Satu baris per pengguna, baris pertama wajib judul kolom. Dua varian
+judul diterima (bahasa Indonesia atau Inggris):
+
+```csv
+nama_pengguna,kata_sandi,nama,izin_bawaan,folder_khusus,izin_folder_khusus
+budi,budi12345,Budi Santoso,rw,,
+sari,sari12345,Sari Wulandari,ro,,
+rina,rina12345,Rina Amelia,ro,Keuangan 2026,rw
+```
+
+```csv
+username,password,display,default_perm,override_folder,override_perm
+```
+
+Aturan per baris:
+
+- `nama_pengguna`: 3–32 karakter (huruf, angka, titik, garis bawah,
+  tanda hubung). Nama yang sudah ada **dilewati** (dilaporkan sebagai
+  skipped), bukan ditimpa.
+- `kata_sandi`: minimal 6 karakter.
+- `izin_bawaan`: `rw` (bisa mengubah) atau `ro` (hanya lihat & download).
+- `folder_khusus` + `izin_folder_khusus`: boleh dikosongkan. Isi nama
+  folder (mis. `Keuangan 2026`) atau jalurnya (`/Keuangan 2026`) untuk
+  memberi izin khusus folder itu; foldernya harus sudah ada.
+- Impor bersifat sebagian-berhasil: baris yang valid tetap masuk, baris
+  yang gagal dilaporkan lengkap dengan nomor baris dan alasannya.
+- File contoh: `contoh-import.csv` di folder proyek ini (juga bisa
+  diunduh dari tombol **Unduh contoh CSV** di jendela Kelola pengguna).
+
+### Cara izin dihitung
+
+Izin efektif = **izin bawaan**, ditimpa **izin folder khusus** bila ada.
+Bila beberapa izin khusus cocok, jalur folder **terpanjang** yang menang
+— contoh: izin khusus `/Keuangan 2026` berlaku juga untuk semua isinya,
+kecuali ada izin khusus yang lebih spesifik di bawahnya. Perubahan izin
+langsung berlaku tanpa pengguna perlu masuk ulang.
+
+### Perlindungan admin
+
+- Hanya akun berperan **admin** yang bisa membuka API kelola pengguna;
+  akun lain ditolak server (403), bukan sekadar tombolnya disembunyikan.
+- Admin **tidak bisa menurunkan izin/perannya sendiri** dan tidak bisa
+  menghapus akunnya sendiri.
+- Pengguna contoh bawaan (`admin`, `editor`, `viewer`, `keuangan`)
+  **tidak bisa dihapus**; yang bisa dihapus hanya pengguna hasil impor
+  dan tambahan manual.
+- Daftar pengguna yang dikirim server ke halaman admin **tidak pernah
+  berisi kata sandi**.
+
+### Catatan mode DSM — penting
+
+Di mode DSM asli, daftar pengguna di halaman ini hanyalah **daftar izin
+(roster) pendamping**: impor dan tambah pengguna di sini **tidak membuat
+akun DSM**. Nama pengguna harus sama persis dengan akun DSM yang sudah
+ada, login tetap diteruskan dan diputuskan oleh DSM, dan izin folder DSM
+tetap penentu akhir. Jalur yang sudah diuji penuh adalah mode demo.
 
 ## Beralih ke DSM asli
 
@@ -164,6 +232,7 @@ membuka port DSM langsung ke internet.
 synology-drive-mvp/
 ├── DESIGN-PLAN.md   Rancangan desain dua pass (pass 1 + revisi pass 2)
 ├── README.md        Dokumen ini
+├── contoh-import.csv  Contoh file impor pengguna (judul bahasa Indonesia)
 ├── server.js        Server Node tanpa dependensi: API demo + proxy DSM
 └── public/
     ├── index.html   Layar masuk dan kerangka aplikasi

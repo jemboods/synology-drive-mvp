@@ -25,6 +25,7 @@
     <button type="submit" class="btn-primary">Masuk</button>
     <aside class="demo-hint">
       <p><strong>Mode demo — coba akun ini:</strong></p>
+      <p><code>admin</code> / <code>admin123</code> — pengelola (impor &amp; atur izin pengguna).</p>
       <p><code>editor</code> / <code>editor123</code> — bisa melihat, mengunggah, dan mengubah file.</p>
       <p><code>viewer</code> / <code>viewer123</code> — hanya bisa melihat dan mengunduh file.</p>
       <p><code>keuangan</code> / <code>keuangan123</code> — hanya unduh, kecuali folder Keuangan 2026 yang bisa diubah.</p>
@@ -44,6 +45,7 @@
       <button type="button" class="drawer" data-view="recent">Terbaru</button>
     </nav>
     <button type="button" id="myLinksBtn" class="drawer">Link upload saya</button>
+    <button type="button" id="manageUsersBtn" class="drawer" hidden>Kelola pengguna</button>
     <div class="sidebar-user">
       <p id="userName" class="user-name"></p>
       <p id="userPerm" class="user-perm"></p>
@@ -138,6 +140,48 @@
       <button type="button" id="myLinksClose" class="btn-quiet">Tutup</button>
     </div>
     <div id="myLinksList" class="link-list"></div>
+  </div>
+</div>
+
+<!-- Kelola pengguna (khusus admin) -->
+<div id="usersModal" class="modal" hidden>
+  <div class="modal-box modal-box-wide" role="dialog" aria-modal="true" aria-labelledby="usersTitle">
+    <div class="modal-head">
+      <h2 id="usersTitle">Kelola pengguna</h2>
+      <button type="button" id="usersClose" class="btn-quiet">Tutup</button>
+    </div>
+    <p class="modal-note">Izin tiap pengguna = izin bawaan, ditimpa izin folder khusus bila ada (jalur folder terpanjang yang menang). Perubahan izin langsung tersimpan.</p>
+    <div id="usersList" class="user-list"></div>
+
+    <h3 class="section-title">Tambah pengguna</h3>
+    <label for="newUsername">Nama pengguna</label>
+    <input id="newUsername" type="text" autocomplete="off" placeholder="mis. budi">
+    <label for="newUserPassword">Kata sandi (minimal 6 karakter)</label>
+    <input id="newUserPassword" type="text" autocomplete="off">
+    <label for="newUserDisplay">Nama tampilan</label>
+    <input id="newUserDisplay" type="text" autocomplete="off" placeholder="mis. Budi Santoso">
+    <label for="newUserPerm">Izin bawaan</label>
+    <select id="newUserPerm">
+      <option value="ro">Hanya lihat &amp; download</option>
+      <option value="rw">Bisa mengubah</option>
+    </select>
+    <p id="addUserError" class="error" role="alert" hidden></p>
+    <div class="modal-foot modal-foot-spread">
+      <button type="button" id="addUserBtn" class="btn-primary">Tambah pengguna</button>
+    </div>
+
+    <h3 class="section-title">Impor pengguna dari CSV</h3>
+    <p class="modal-note">Satu baris per pengguna. Judul kolom: <code>nama_pengguna,kata_sandi,nama,izin_bawaan,folder_khusus,izin_folder_khusus</code> (judul bahasa Inggris juga diterima). Kolom folder khusus boleh dikosongkan.</p>
+    <label for="importFile">Pilih file CSV</label>
+    <input id="importFile" type="file" accept=".csv,text/csv">
+    <label for="importText">Atau tempel isi CSV di sini</label>
+    <textarea id="importText" class="csv-text" rows="6" placeholder="nama_pengguna,kata_sandi,nama,izin_bawaan,folder_khusus,izin_folder_khusus"></textarea>
+    <p id="importError" class="error" role="alert" hidden></p>
+    <div class="modal-foot modal-foot-spread">
+      <button type="button" id="importBtn" class="btn-primary">Impor pengguna</button>
+      <button type="button" id="downloadTemplateBtn" class="btn-secondary">Unduh contoh CSV</button>
+    </div>
+    <div id="importResult" class="import-result" hidden></div>
   </div>
 </div>
 

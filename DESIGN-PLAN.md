@@ -39,8 +39,9 @@ Rancangan awal ditolak sebagian karena persis jebakan default generik:
 1. **Krem + terakota dibuang.** Kombinasi `#F4F1EA` + `#D97757` adalah
    default AI paling mudah ditebak dan tidak punya hubungan khusus dengan
    ruang arsip kantor ini.
-   → Diganti latar kertas dingin kehijauan dan aksen dari benda arsip nyata:
-   hijau lemari baja dan kuning map manila, dipakai hemat.
+   → Diganti palet biru-putih institusional (lihat “Revisi warna
+   2026-12-02” di bawah): biru utama di atas latar putih kebiruan, aksen
+   folder biru muda, dipakai hemat.
 2. **Kartu SaaS seragam dibuang.** File bukan produk untuk dijual; di ruang
    arsip file dicatat dalam register dan disimpan dalam map.
    → Tampilan daftar menjadi baris register dengan garis tipis. Tampilan
@@ -64,14 +65,25 @@ Rancangan awal ditolak sebagian karena persis jebakan default generik:
 
 ### Token final (yang dibangun)
 
-- Lemari baja `#2E3D38` — sidebar, hijau-abu lemari arsip besi
-- Lemari gelap `#22302B` — dasar sidebar / teks judul di atas terang
-- Kertas register `#EFF1ED` — latar area file, kertas dingin, bukan krem
-- Permukaan `#FFFFFF` — baris register dan map
-- Map manila `#DFAF4B` — hanya tab folder dan ikon folder
-- Tinta arsip `#1E2A26` — teks utama
-- Stempel `#A63A2A` — hanya stempel read-only dan tindakan hapus
-- Garis laci `#D5DAD3` — pembatas register
+- Biru utama `#1668DC` — tombol utama, tautan, keadaan aktif, cincin fokus
+- Biru gelap `#0B3B8F` — sidebar (gradasi halus ke biru utama) dan toast
+- Biru muda `#E3EEFC` — hover, baris terpilih, chip jenis file
+- Map `#8FB8F2` — hanya tab folder, ikon folder, dan strip atas kartu/modal
+- Latar `#F5F8FE` — latar halaman dan permukaan redup
+- Permukaan `#FFFFFF` — baris register, map, dan kotak modal
+- Tinta `#16283F` — teks utama
+- Tinta sekunder `#5A6B82` — teks redup dan keterangan
+- Stempel `#C0392B` — hanya stempel read-only dan tindakan hapus (aksen kecil)
+- Garis `#D7E3F4` — pembatas register dan border
+
+### Revisi warna 2026-12-02
+
+Atas permintaan pengguna, tema awal “lemari arsip” (hijau baja `#2E3D38` +
+map manila `#DFAF4B`) diganti total menjadi **biru + putih dominan**
+mengikuti referensi poster institusional biru/putih: sidebar biru gelap,
+tombol dan tautan biru utama, latar putih kebiruan. Struktur token,
+tipografi (Libre Franklin + Archivo), layout, dan satu elemen berani
+(stempel merah read-only) tidak berubah — hanya warna yang bertukar.
 
 ### Layout final
 
