@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kirim file — Arsip Kantor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Libre+Franklin:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<section class="login-wrap">
+  <div class="login-box kirim-box">
+    <p class="login-brand">Arsip Kantor</p>
+    <h1>Kirim file</h1>
+    <p class="login-sub">Halaman ini untuk mengirim file yang diminta staf kantor. Kamu tidak perlu masuk, dan kamu tidak bisa melihat isi folder tujuan.</p>
+
+    <p id="kirimLoading">Memeriksa link…</p>
+
+    <div id="kirimError" hidden>
+      <p class="error" id="kirimErrorText" role="alert"></p>
+    </div>
+
+    <div id="kirimMain" hidden>
+      <p class="modal-note" id="kirimInfo"></p>
+
+      <div id="passwordSection" hidden>
+        <label for="linkPasswordInput">Kata sandi link</label>
+        <input id="linkPasswordInput" type="password" autocomplete="off">
+        <button type="button" id="openSendBtn" class="btn-primary kirim-open">Buka halaman kirim</button>
+      </div>
+
+      <div id="sendSection" hidden>
+        <div id="sendZone" class="send-zone">
+          <p>Tarik file ke area ini, atau pakai tombol di bawah.</p>
+          <button type="button" id="pickBtn" class="btn-primary">Pilih file</button>
+          <input id="sendInput" type="file" multiple hidden>
+        </div>
+        <ul id="sendList" class="send-list"></ul>
+        <p id="sendDone" class="send-done" hidden>File terkirim. Kamu boleh menutup halaman ini, atau mengirim file lain.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="/kirim.js"></script>
+</body>
+</html>

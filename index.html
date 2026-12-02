@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arsip Kantor — file bersama Synology</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Libre+Franklin:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Layar masuk -->
+<section id="loginView" class="login-wrap">
+  <form id="loginForm" class="login-box">
+    <p class="login-brand">Arsip Kantor</p>
+    <h1>Masuk untuk melihat file kantor</h1>
+    <p class="login-sub">Pakai nama pengguna dan kata sandi yang sama dengan akun DSM Synology kantor.</p>
+    <label for="username">Nama pengguna</label>
+    <input id="username" name="username" autocomplete="username" required>
+    <label for="password">Kata sandi</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <p id="loginError" class="error" role="alert" hidden></p>
+    <button type="submit" class="btn-primary">Masuk</button>
+    <aside class="demo-hint">
+      <p><strong>Mode demo — coba akun ini:</strong></p>
+      <p><code>editor</code> / <code>editor123</code> — bisa melihat, mengunggah, dan mengubah file.</p>
+      <p><code>viewer</code> / <code>viewer123</code> — hanya bisa melihat dan mengunduh file.</p>
+      <p><code>keuangan</code> / <code>keuangan123</code> — hanya unduh, kecuali folder Keuangan 2026 yang bisa diubah.</p>
+      <!-- PAGES PATCH: catatan demo statis -->
+      <p>Ini demo statis di GitHub Pages: tidak ada server dan tidak terhubung ke Synology asli. Semua data hanya tersimpan di browser ini dan hilang bila data browser dibersihkan.</p>
+    </aside>
+  </form>
+</section>
+
+<!-- Aplikasi -->
+<div id="appView" class="app" hidden>
+  <aside class="sidebar">
+    <p class="brand">Arsip Kantor</p>
+    <nav class="drawer-nav" aria-label="Tampilan folder">
+      <button type="button" class="drawer is-active" data-view="mine">Folder saya</button>
+      <button type="button" class="drawer" data-view="shared">Dibagikan ke saya</button>
+      <button type="button" class="drawer" data-view="recent">Terbaru</button>
+    </nav>
+    <button type="button" id="myLinksBtn" class="drawer">Link upload saya</button>
+    <div class="sidebar-user">
+      <p id="userName" class="user-name"></p>
+      <p id="userPerm" class="user-perm"></p>
+      <button type="button" id="logoutBtn" class="btn-quiet">Keluar</button>
+    </div>
+  </aside>
+
+  <main class="desk">
+    <header class="topbar">
+      <div class="search-box">
+        <label class="visually-hidden" for="searchInput">Cari file</label>
+        <input id="searchInput" type="search" placeholder="Cari file di folder ini…">
+      </div>
+      <div class="view-toggle" role="group" aria-label="Bentuk tampilan">
+        <button type="button" id="gridBtn">Petak</button>
+        <button type="button" id="listBtn" class="is-active">Daftar</button>
+      </div>
+    </header>
+
+    <div class="path-row">
+      <nav id="breadcrumb" class="breadcrumb" aria-label="Jalur folder"></nav>
+      <p id="readOnlyStamp" class="stamp" hidden>Hanya lihat &amp; download</p>
+    </div>
+
+    <div class="actions" id="writeActions">
+      <button type="button" id="uploadBtn" class="btn-primary">Unggah file</button>
+      <button type="button" id="newFolderBtn" class="btn-secondary">Folder baru</button>
+      <button type="button" id="createLinkBtn" class="btn-secondary">Buat link upload</button>
+      <input id="fileInput" type="file" multiple hidden>
+    </div>
+
+    <div id="dropZone" class="drop-zone">
+      <p id="emptyState" class="empty" hidden></p>
+      <div id="fileArea"></div>
+    </div>
+    <p class="drop-hint" id="dropHint">Tarik file ke area ini untuk mengunggahnya ke folder yang sedang dibuka.</p>
+  </main>
+</div>
+
+<!-- Pratinjau -->
+<div id="previewModal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+    <div class="modal-head">
+      <h2 id="previewTitle"></h2>
+      <button type="button" id="previewClose" class="btn-quiet">Tutup</button>
+    </div>
+    <div id="previewBody" class="preview-body"></div>
+    <div class="modal-foot">
+      <button type="button" id="previewDownload" class="btn-primary">Download</button>
+    </div>
+  </div>
+</div>
+
+<!-- Buat link upload -->
+<div id="linkModal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="linkTitle">
+    <div class="modal-head">
+      <h2 id="linkTitle">Buat link upload</h2>
+      <button type="button" id="linkClose" class="btn-quiet">Tutup</button>
+    </div>
+    <p class="modal-note">Siapa pun yang memegang link ini bisa mengunggah file ke folder <strong id="linkTarget"></strong> tanpa masuk. Pengunggah tidak bisa melihat isi folder. File masuk ke subfolder “Upload anonim”.</p>
+    <label for="linkExpiry">Masa berlaku</label>
+    <select id="linkExpiry">
+      <option value="24">1 hari</option>
+      <option value="168" selected>7 hari</option>
+      <option value="720">30 hari</option>
+    </select>
+    <label for="linkMaxSize">Batas ukuran per file (MB)</label>
+    <input id="linkMaxSize" type="number" min="1" step="1" value="50">
+    <label for="linkPassword">Kata sandi link (boleh dikosongkan)</label>
+    <input id="linkPassword" type="text" autocomplete="off" placeholder="Kosongkan bila tidak perlu kata sandi">
+    <p id="linkError" class="error" role="alert" hidden></p>
+    <div class="modal-foot modal-foot-spread">
+      <button type="button" id="createLinkSubmit" class="btn-primary">Buat link</button>
+    </div>
+    <div id="linkResult" class="link-result" hidden>
+      <label for="linkUrl">Link upload</label>
+      <div class="link-url-row">
+        <input id="linkUrl" type="text" readonly>
+        <button type="button" id="copyLinkBtn" class="btn-secondary">Salin link</button>
+      </div>
+      <p class="modal-note">Bagikan link ini hanya ke orang yang memang diminta mengirim file.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Link upload saya -->
+<div id="myLinksModal" class="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="myLinksTitle">
+    <div class="modal-head">
+      <h2 id="myLinksTitle">Link upload saya</h2>
+      <button type="button" id="myLinksClose" class="btn-quiet">Tutup</button>
+    </div>
+    <div id="myLinksList" class="link-list"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<!-- PAGES PATCH: demo-shim.js meniru API demo server.js di browser; wajib dimuat sebelum app.js -->
+<script src="demo-shim.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
